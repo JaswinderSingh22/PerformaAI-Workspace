@@ -1,9 +1,13 @@
-import { completeWithOpenAI } from './providers/openai.js';
+import {
+  completeWithOpenAI,
+  streamCompleteWithOpenAI,
+} from './providers/openai.js';
 import { withRetry } from './retry.js';
 import type {
   CompletionRequest,
   CompletionResponse,
   LLMProviderConfig,
+  StreamChunk,
 } from './types.js';
 
 export type LLMClientConfig = LLMProviderConfig & {
@@ -25,6 +29,15 @@ export function createLLMClient(config: LLMClientConfig) {
           }),
         { maxAttempts: 3, baseDelayMs: 1000 },
       );
+    },
+
+    streamComplete(
+      request: Omit<CompletionRequest, 'model'> & { model?: string },
+    ): AsyncGenerator<StreamChunk> {
+      return streamCompleteWithOpenAI(config, {
+        ...request,
+        model: request.model ?? defaultModel,
+      });
     },
   };
 }

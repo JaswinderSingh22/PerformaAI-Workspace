@@ -7,6 +7,7 @@ export type {
   Role,
   CompletionRequest,
   CompletionResponse,
+  StreamChunk,
 } from './llm/types.js';
 export { buildWorkspacePrompt } from './prompts/builder.js';
 export { WORKSPACE_SYSTEM_PROMPT_V1 } from './prompts/templates.js';

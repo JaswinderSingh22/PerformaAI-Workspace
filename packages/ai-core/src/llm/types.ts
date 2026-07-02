@@ -23,6 +23,13 @@ export type CompletionResponse = {
   finishReason: string | null;
 };
 
+export type StreamChunk = {
+  content: string;
+  done: boolean;
+  model?: string;
+  finishReason?: string | null;
+};
+
 export type LLMProviderConfig = {
   apiKey: string;
 };

@@ -3,7 +3,7 @@
 A living document of concepts, decisions, and interview-style Q&A as we build the project.
 
 **Last updated:** 2026-07-02  
-**Current milestone:** M2.2 complete → next: M3 Streaming
+**Current milestone:** M3 complete → next: M3.4 Frontend streaming UI
 
 ---
 
@@ -636,11 +636,156 @@ A: Retrieval-Augmented Generation — fetch relevant documents, inject into prom
 
 ---
 
+## Phase 3 — Streaming
+
+### M3 — Streaming Responses (SSE)
+
+#### What it is
+
+**Streaming** sends model output token-by-token instead of waiting for the full response.
+
+**SSE (Server-Sent Events)** = one-way stream from server to client over HTTP (Hypertext Transfer Protocol).
+
+**TTFT (Time To First Token)** = how long until the user sees the first word. Streaming improves perceived speed even when total time is similar.
+
+#### What we built
+
+```
+packages/ai-core/src/llm/
+  streaming/parser.ts       → parseOpenAIStream() — manual SSE line parsing
+  providers/openai.ts       → streamCompleteWithOpenAI() with stream: true
+  client.ts                 → streamComplete()
+  types.ts                  → StreamChunk
+
+apps/api/src/chat/
+  chat.controller.ts        → POST /chat/stream (SSE)
+  chat.service.ts           → stream() method
+```
+
+#### Blocking vs streaming flow
+
+| | `/chat/complete` | `/chat/stream` |
+|--|------------------|----------------|
+| OpenAI flag | default (blocking) | `stream: true` |
+| Response | one JSON object | many SSE `data:` lines |
+| Parser | `response.json()` | manual line parser |
+| UX | wait → full text | text appears live |
+
+#### OpenAI stream format
+
+```
+data: {"choices":[{"delta":{"content":"Hello"}}]}
+
+data: {"choices":[{"delta":{"content":" world"}}]}
+
+data: [DONE]
+```
+
+Our parser:
+
+1. Reads `response.body` as a stream
+2. Splits on newlines
+3. Parses lines starting with `data: `
+4. Extracts `choices[0].delta.content`
+5. Yields `StreamChunk` objects
+6. Stops on `[DONE]`
+
+#### NestJS SSE endpoint
+
+```typescript
+res.setHeader('Content-Type', 'text/event-stream');
+for await (const chunk of this.chatService.stream(message)) {
+  res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+}
+```
+
+#### Test command
+
+```bash
+curl -N -X POST http://localhost:3001/chat/stream \
+  -H "Content-Type: application/json" \
+  -d '{"message": "Count from 1 to 5"}'
+```
+
+`-N` disables curl buffering so tokens appear live.
+
+---
+
+### M3 — Q&A
+
+**Q: Why SSE instead of WebSockets for LLM chat?**  
+A: LLM streaming is one-way (server → client). SSE is simpler over HTTP and enough for token streaming.
+
+**Q: Why no retry on streaming in M3?**  
+A: Retrying a half-finished stream is complex. Blocking calls use retry; streams fail fast and surface errors to the client.
+
+**Q: What is a delta in OpenAI streaming?**  
+A: The incremental piece of text in each chunk (`delta.content`), not the full message so far.
+
+---
+
+### M3 Troubleshooting — stale `dist` causes false ESLint "unsafe" errors
+
+#### Exact issue
+
+After editing `ai-core` (adding `streamComplete`), Cursor showed unsafe-type warnings on `this.llm.streamComplete(...)` and `chunk.done`:
+
+```text
+Unsafe return of a value of type error.  @typescript-eslint/no-unsafe-return
+Unsafe call of a type that could not be resolved.  @typescript-eslint/no-unsafe-call
+Unsafe member access .done on a type that cannot be resolved.  @typescript-eslint/no-unsafe-member-access
+```
+
+The command line was clean (`npx eslint ... → exit 0`). Only the IDE showed errors.
+
+#### Why it happened
+
+`apps/api` imports `@ai-workspace/ai-core` and reads its types from the built `packages/ai-core/dist/*.d.ts`, not from `src`.
+
+When we edit `ai-core/src` but do not rebuild, `dist` is stale. The IDE then type-checks the API against outdated or inconsistent declarations, so it treats the imported members as unresolved ("error typed").
+
+This is not a code bug. It is a build/sync + IDE cache problem.
+
+#### The fix (no code change)
+
+Rebuild `ai-core` so `dist` matches `src`, then refresh the IDE type cache:
+
+```bash
+rm -rf packages/ai-core/dist packages/ai-core/tsconfig.tsbuildinfo
+npm run build -w @ai-workspace/ai-core
+```
+
+Then in Cursor: `Cmd+Shift+P` → **TypeScript: Restart TS Server** (and if needed **Developer: Reload Window**).
+
+#### Prevention — run watch mode while developing
+
+Keep `dist` continuously in sync by running the package in watch mode in its own terminal:
+
+```bash
+npm run dev -w @ai-workspace/ai-core   # tsc --watch, rebuilds dist on save
+```
+
+Recommended dev setup (separate terminals, all from repo root):
+
+| Terminal | Command | Purpose |
+|----------|---------|---------|
+| 1 | `npm run dev -w @ai-workspace/ai-core` | rebuild `dist` on every change |
+| 2 | `npm run dev -w @ai-workspace/api` | run API with reload |
+| 3 | `npm run dev -w @ai-workspace/web` | run Next.js (later milestones) |
+
+Do NOT use root `npm run dev` — npm runs workspaces sequentially, so `tsc --watch` blocks and the API never starts.
+
+#### Important lesson
+
+When editing a workspace package that other packages import, always keep its `dist` current (rebuild or watch). Otherwise the IDE reports false "unsafe / unresolved type" errors even though the code is correct.
+
+---
+
 ## Upcoming milestones (not built yet)
 
 | Milestone | Topic |
 |-----------|-------|
-| M3 | Streaming (SSE — Server-Sent Events) |
+| M3.4 | Next.js UI consuming SSE stream |
 | M4 | Tokenization & context windows |
 | M5 | Persistence (PostgreSQL + Prisma ORM) |
 | M6 | Multi-turn chat capstone |
@@ -679,7 +824,8 @@ A: Retrieval-Augmented Generation — fetch relevant documents, inject into prom
 - [x] M1.2 — First LLM API call (`POST /chat/complete`)
 - [x] M1.3 — Error handling, retries, typed errors
 - [x] M2.2 — Prompt builder
-- [ ] M3 — Streaming
+- [x] M3 — Streaming (`POST /chat/stream`)
+- [ ] M3.4 — Frontend streaming UI
 - [ ] M4 — Tokenization & context windows
 - [ ] M5 — Database persistence
 - [ ] M6 — Multi-turn chat

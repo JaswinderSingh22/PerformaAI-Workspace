@@ -1,8 +1,10 @@
 import { LLMError } from '../errors.js';
+import { parseOpenAIStream } from '../streaming/parser.js';
 import type {
   CompletionRequest,
   CompletionResponse,
   LLMProviderConfig,
+  StreamChunk,
 } from '../types.js';
 import { throwOpenAIError } from './openai-errors.js';
 
@@ -34,6 +36,7 @@ export async function completeWithOpenAI(
       messages: request.messages,
       temperature: request.temperature ?? 0.7,
       max_tokens: request.maxTokens ?? 256,
+      stream: true,
     }),
   });
 
@@ -64,4 +67,40 @@ export async function completeWithOpenAI(
     },
     finishReason: choice.finish_reason,
   };
+}
+
+export async function* streamCompleteWithOpenAI(
+  config: LLMProviderConfig,
+  request: CompletionRequest,
+): AsyncGenerator<StreamChunk> {
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.apiKey}`,
+    },
+    body: JSON.stringify({
+      model: request.model,
+      messages: request.messages,
+      temperature: request.temperature ?? 0.7,
+      max_tokens: request.maxTokens ?? 256,
+      stream: true,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throwOpenAIError(response.status, errorBody);
+  }
+
+  if (!response.body) {
+    throw new LLMError(
+      'OpenAI returned an empty stream',
+      'EMPTY_RESPONSE',
+      502,
+      true,
+    );
+  }
+
+  yield* parseOpenAIStream(response.body);
 }
