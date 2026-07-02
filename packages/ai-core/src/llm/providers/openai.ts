@@ -1,12 +1,14 @@
+import { LLMError } from '../errors.js';
 import type {
   CompletionRequest,
   CompletionResponse,
   LLMProviderConfig,
-} from '../types';
+} from '../types.js';
+import { throwOpenAIError } from './openai-errors.js';
 
 type OpenAIChatResponse = {
-    model:string;
-    choices: Array<{
+  model: string;
+  choices: Array<{
     message: { role: string; content: string | null };
     finish_reason: string | null;
   }>;
@@ -15,38 +17,41 @@ type OpenAIChatResponse = {
     completion_tokens: number;
     total_tokens: number;
   };
-}
+};
 
 export async function completeWithOpenAI(
   config: LLMProviderConfig,
   request: CompletionRequest,
 ): Promise<CompletionResponse> {
-
-  const response = await fetch('https://api.openai.com/v1/chat/completions',{
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${config.apiKey}`,
     },
-     body: JSON.stringify({
+    body: JSON.stringify({
       model: request.model,
       messages: request.messages,
       temperature: request.temperature ?? 0.7,
       max_tokens: request.maxTokens ?? 256,
     }),
-  })
+  });
 
   if (!response.ok) {
     const errorBody = await response.text();
-    throw new Error(
-      `OpenAI API error (${response.status}): ${errorBody}`,
-    );
+    throwOpenAIError(response.status, errorBody);
   }
 
   const data = (await response.json()) as OpenAIChatResponse;
   const choice = data.choices[0];
+
   if (!choice?.message?.content) {
-    throw new Error('OpenAI returned an empty response');
+    throw new LLMError(
+      'OpenAI returned an empty response',
+      'EMPTY_RESPONSE',
+      502,
+      true,
+    );
   }
 
   return {
@@ -59,6 +64,4 @@ export async function completeWithOpenAI(
     },
     finishReason: choice.finish_reason,
   };
-
-
 }

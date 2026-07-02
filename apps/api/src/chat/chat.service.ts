@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { createLLMClient } from '@ai-workspace/ai-core';
+import { createLLMClient, buildWorkspacePrompt } from '@ai-workspace/ai-core';
 
 @Injectable()
 export class ChatService {
@@ -14,13 +14,9 @@ export class ChatService {
     }
 
     return this.llm.complete({
-      messages: [
-        {
-          role: 'system',
-          content: 'You are a helpful assistant in an AI workspace.',
-        },
-        { role: 'user', content: userMessage },
-      ],
+      messages: buildWorkspacePrompt({
+        userMessage,
+      }),
     });
   }
 }

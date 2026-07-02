@@ -1,19 +1,24 @@
 import { BadRequestException, Body, Controller, Post } from '@nestjs/common';
 import { ChatService } from './chat.service';
 import { CompleteChatDto } from './dto/complete-chat.dto';
+import { mapLLMErrorToHttp } from './chat.exceptions';
 
 @Controller('chat')
 export class ChatController {
   constructor(private readonly chatService: ChatService) {}
 
   @Post('complete')
-  complete(@Body() body: CompleteChatDto) {
+  async complete(@Body() body: CompleteChatDto) {
     const message = body.message?.trim();
 
     if (!message) {
       throw new BadRequestException('message is required');
     }
 
-    return this.chatService.complete(message);
+    try {
+      return await this.chatService.complete(message);
+    } catch (error) {
+      throw mapLLMErrorToHttp(error);
+    }
   }
 }

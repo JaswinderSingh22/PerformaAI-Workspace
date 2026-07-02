@@ -1,8 +1,13 @@
-export { createLLMClient } from './llm/client';
-export type { LLMClientConfig } from './llm/client';
+export { createLLMClient } from './llm/client.js';
+export type { LLMClientConfig } from './llm/client.js';
+export { LLMError, LLMRateLimitError } from './llm/errors.js';
+export type { LLMErrorCode } from './llm/errors.js';
 export type {
   Message,
   Role,
   CompletionRequest,
   CompletionResponse,
-} from './llm/types';
+} from './llm/types.js';
+export { buildWorkspacePrompt } from './prompts/builder.js';
+export { WORKSPACE_SYSTEM_PROMPT_V1 } from './prompts/templates.js';
+export type { WorkspacePromptInput } from './prompts/builder.js';

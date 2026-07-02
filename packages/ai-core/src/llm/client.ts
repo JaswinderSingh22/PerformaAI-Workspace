@@ -1,5 +1,10 @@
-import { completeWithOpenAI } from './providers/openai';
-import type { CompletionRequest, CompletionResponse, LLMProviderConfig } from './types'
+import { completeWithOpenAI } from './providers/openai.js';
+import { withRetry } from './retry.js';
+import type {
+  CompletionRequest,
+  CompletionResponse,
+  LLMProviderConfig,
+} from './types.js';
 
 export type LLMClientConfig = LLMProviderConfig & {
   defaultModel?: string;
@@ -12,10 +17,14 @@ export function createLLMClient(config: LLMClientConfig) {
     async complete(
       request: Omit<CompletionRequest, 'model'> & { model?: string },
     ): Promise<CompletionResponse> {
-      return completeWithOpenAI(config, {
-        ...request,
-        model: request.model ?? defaultModel,
-      });
+      return withRetry(
+        () =>
+          completeWithOpenAI(config, {
+            ...request,
+            model: request.model ?? defaultModel,
+          }),
+        { maxAttempts: 3, baseDelayMs: 1000 },
+      );
     },
   };
 }
